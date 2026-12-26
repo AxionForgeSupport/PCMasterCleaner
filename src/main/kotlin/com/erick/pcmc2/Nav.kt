@@ -33,12 +33,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -120,7 +135,9 @@ fun Tip(text: String, content: @Composable () -> Unit) {
 fun Hit(modifier: Modifier, shape: Shape, bg: Color, hoverBg: Color, border: Color? = null, onClick: (() -> Unit)?, content: @Composable RowScope.() -> Unit) {
     val src = remember { MutableInteractionSource() }
     val hover by src.collectIsHoveredAsState()
-    var m = modifier.hoverable(src).clip(shape).background(if (hover && onClick != null) hoverBg else bg)
+    val pal = LocalPalette.current
+    val fx = (hover && onClick != null)
+    var m = modifier.hoverable(src).themeHoverLift(pal, fx).clip(shape).background(if (fx) hoverBg else bg).themeHoverFx(pal, fx, shape)
     if (border != null) m = m.border(1.dp, border, shape)
     if (onClick != null) m = m.clickable(interactionSource = src, indication = null, onClick = onClick)
     Row(m, verticalAlignment = Alignment.CenterVertically, content = content)
@@ -178,9 +195,9 @@ fun RailNav(look: RailLook, floating: Boolean, expandedW: Int, flagKey: String, 
     val shape = RoundedCornerShape(31.dp)
     val local = tr(LOCAL_TEXT); val adminTxt = tr(ADMIN_TEXT)
     Column(Modifier.fillMaxHeight().padding(start = 8.dp, top = 14.dp, bottom = 14.dp).width(w)) {
-        if (floating) Box(Modifier.fillMaxWidth().height(52.dp)) { RailItem(look, G_LOGO, "PC Master Cleaner", false, exp, tint = look.logo, bold = true, tip = "PC Master Cleaner · ${versionText()}", onClick = null) }
+        if (floating) Box(Modifier.fillMaxWidth().height(52.dp)) { RailItem(look, G_APPICON, "PC Master Cleaner", false, exp, tint = look.logo, bold = true, tip = "PC Master Cleaner · ${versionText()}", onClick = null) }
         Column(Modifier.weight(1f).fillMaxWidth().clip(shape).background(look.rail).border(1.dp, look.edge, shape).padding(vertical = 10.dp)) {
-            if (!floating) RailItem(look, G_LOGO, "PC Master Cleaner", false, exp, tint = look.logo, bold = true, tip = "PC Master Cleaner · ${versionText()}", onClick = null)
+            if (!floating) RailItem(look, G_APPICON, "PC Master Cleaner", false, exp, tint = look.logo, bold = true, tip = "PC Master Cleaner · ${versionText()}", onClick = null)
             // flecha para plegar / expandir, en la misma columna que los iconos
             Box(Modifier.padding(start = 17.dp, top = 2.dp, bottom = 6.dp)) {
                 Tip(if (exp) "Plegar menú" else "Expandir menú") {
@@ -207,76 +224,200 @@ fun RailNav(look: RailLook, floating: Boolean, expandedW: Int, flagKey: String, 
     }
 }
 
-// ------------------------------------------------------------------------------------------ Glass: píldora de cristal
+// ------------------------------------------------------------------------------------------ Glass: panel de cristal con pastilla líquida
+private val LiquidEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+/** Etiqueta flotante de cristal que aparece a la derecha del icono cuando el panel está angosto. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GlassTip(text: String, content: @Composable () -> Unit) {
+    val dark = LocalPalette.current.dark
+    TooltipArea(
+        tooltip = {
+            val shape = RoundedCornerShape(12.dp)
+            Box(
+                Modifier.clip(shape)
+                    .background(if (dark) Color(0xE60E1626) else Color(0xF2FFFFFF))
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.22f else 0.5f), Color.White.copy(alpha = 0.04f))))
+                    .border(1.dp, if (dark) Color.White.copy(alpha = 0.40f) else Color(0x33000000), shape)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) { T(text, 12, if (dark) Color.White else Color(0xFF13233A), bold = true, maxLines = 1) }
+        },
+        delayMillis = 120,
+        tooltipPlacement = TooltipPlacement.ComponentRect(anchor = Alignment.CenterEnd, alignment = Alignment.CenterEnd, offset = DpOffset(10.dp, 0.dp)),
+        content = content,
+    )
+}
+
+/** La pastilla: ocupa exactamente una fila y se desliza suave de una a otra (posición y alto con la misma animación, sin estirarse). */
+@Composable
+private fun LiquidPill(top: Float, bottom: Float, alpha: Float, dark: Boolean, accent: Color) {
+    val spec = tween<Float>(220, easing = LiquidEase)
+    val topY by animateFloatAsState(top, spec)
+    val hgt by animateFloatAsState((bottom - top).coerceAtLeast(1f), spec)
+    val botY = topY + hgt
+    val shape = RoundedCornerShape(14.dp)
+    val fill = if (dark) Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.16f)))
+               else Brush.verticalGradient(listOf(accent.copy(alpha = 0.26f), accent.copy(alpha = 0.12f)))
+    val edge = if (dark) Color.White.copy(alpha = 0.55f) else accent.copy(alpha = 0.45f)
+    Box(
+        Modifier.padding(horizontal = 8.dp).fillMaxWidth()
+            .layout { m, c ->
+                val h = (botY - topY).coerceAtLeast(1f).toInt()
+                val pl = m.measure(Constraints.fixed(c.maxWidth, h))
+                layout(c.maxWidth, h) { pl.place(0, 0) }
+            }
+            .graphicsLayer { translationY = topY; this.alpha = alpha }
+            .clip(shape).background(fill).border(1.dp, edge, shape)
+    )
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun GlassNav(ctx: NavCtx) {
     val p = LocalPalette.current
     val flag = remember { Flag("nav_glass_exp", false) }
     val exp = flag.on
-    val w by animateDpAsState(if (exp) 218.dp else 64.dp, tween(200, easing = FastOutSlowInEasing))
+    val w by animateDpAsState(if (exp) 224.dp else 68.dp, spring(dampingRatio = 0.82f, stiffness = 230f))
+    val prog = ((w.value - 68f) / (224f - 68f)).coerceIn(0f, 1f)
     var query by remember { mutableStateOf("") }
-    val shape = RoundedCornerShape(26.dp)
-    val frameColor = if (p.rim.alpha > 0f) p.rim else p.border
-    val actBg = if (p.dark) Color.White.copy(alpha = 0.22f) else p.accent.copy(alpha = 0.16f)
+    val shape = RoundedCornerShape(28.dp)
+    val frameBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = if (p.dark) 0.60f else 0.9f), Color.White.copy(alpha = if (p.dark) 0.14f else 0.5f)))
     val actFg = if (p.dark) Color.White else p.accent
 
+    // posición de cada fila (para la pastilla) y fila bajo el mouse
+    val rects = remember { mutableStateMapOf<String, Pair<Float, Float>>() }
+    var hovered by remember { mutableStateOf<String?>(null) }
+    var panelY by remember { mutableStateOf(0f) }
+    var tipKey by remember { mutableStateOf<String?>(null) }
+    var tipText by remember { mutableStateOf("") }
+    val activeKey = ctx.current.name
+    // fila que sigue la pastilla: la que está bajo el mouse; al salir se espera un momento antes de volver a la activa
+    // (así no regresa de golpe a «Limpieza» al cruzar el hueco entre dos filas)
+    var lingerKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(hovered) {
+        if (hovered != null) lingerKey = hovered else { kotlinx.coroutines.delay(280); lingerKey = null }
+    }
+    val pillKey = hovered ?: lingerKey ?: activeKey
+
     @Composable
-    fun item(glyph: String, label: String, active: Boolean, tip: String = label, height: Int = 36, onClick: (() -> Unit)?) {
+    fun item(key: String, glyph: String, label: String, tip: String = label, height: Int = 40, onClick: (() -> Unit)?) {
+        val src = remember { MutableInteractionSource() }
+        val hover by src.collectIsHoveredAsState()
+        val clickable = onClick != null
+        LaunchedEffect(hover) {
+            if (hover) { tipKey = key; tipText = tip } else if (tipKey == key) tipKey = null
+        }
+        DisposableEffect(key) { onDispose { rects.remove(key); if (hovered == key) hovered = null; if (tipKey == key) tipKey = null } }
+        val under = clickable && pillKey == key
+        val grow by animateFloatAsState(if (hover && clickable) (if (exp) 1.18f else 1.45f) else 1f, spring(dampingRatio = 0.45f, stiffness = 420f))
+        val fg by animateColorAsState(if (under) actFg else p.text, tween(180))
         val row: @Composable () -> Unit = {
-            Hit(Modifier.padding(horizontal = if (exp) 8.dp else 10.dp, vertical = 1.dp).fillMaxWidth().height(height.dp), RoundedCornerShape(12.dp), if (active) actBg else Color.Transparent, if (active) actBg else p.card2, onClick = onClick) {
-                Box(Modifier.width(if (exp) 34.dp else 44.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { Glyph(glyph, 17, if (active) actFg else p.text) }
-                if (exp) T(label, 13, if (active) actFg else p.text, bold = active, maxLines = 1)
+            Box(
+                Modifier.padding(horizontal = 8.dp, vertical = 1.dp).fillMaxWidth().height(height.dp)
+                    .onGloballyPositioned { c ->
+                        val v = (c.positionInRoot().y - panelY) to c.size.height.toFloat()
+                        if (rects[key] != v) rects[key] = v
+                    }
+                    .hoverable(src)
+                    .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter) { if (clickable) hovered = key }
+                    .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Exit) { if (hovered == key) hovered = null }
+                    .then(if (clickable) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick!!) else Modifier),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (key == activeKey) Box(Modifier.padding(start = 1.dp).width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(p.accent))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(52.dp).fillMaxHeight().graphicsLayer { scaleX = grow; scaleY = grow }, contentAlignment = Alignment.Center) { Glyph(glyph, 17, fg) }
+                    T(label, 13, fg, bold = key == activeKey, maxLines = 1, modifier = Modifier.graphicsLayer { alpha = prog })
+                }
             }
         }
-        if (exp) row() else Tip(tip) { row() }
+        row()
     }
 
-    BoxWithConstraints(Modifier.fillMaxHeight().padding(12.dp)) {
-        Column(Modifier.width(w).heightIn(max = maxHeight).clip(shape).background(p.sidebar).border(1.dp, frameColor, shape).padding(vertical = 10.dp)) {
-            // cabecera
-            if (exp) Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(p.accent), contentAlignment = Alignment.Center) { Glyph(G_LOGO, 16, p.onAccent) }
-                Column(Modifier.padding(start = 8.dp).weight(1f)) { T(APP_NAME, 14, p.text, bold = true, maxLines = 1); T(versionText(), 10, p.muted, maxLines = 1) }
-                Tip("Plegar menú") { Hit(Modifier.size(28.dp), RoundedCornerShape(10.dp), p.card2, p.border, onClick = { flag.toggle() }) { Box(Modifier.fillMaxHeight().width(28.dp), contentAlignment = Alignment.Center) { Glyph(G_LEFT, 11, p.text) } } }
-            } else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Tip("$APP_NAME · ${versionText()}") { Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(p.accent), contentAlignment = Alignment.Center) { Glyph(G_LOGO, 16, p.onAccent) } }
+    BoxWithConstraints(Modifier.fillMaxHeight().padding(12.dp).zIndex(10f)) {
+        Box(
+            Modifier.width(w).heightIn(max = maxHeight).clip(shape)
+                .background(p.sidebar)
+                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (p.dark) 0.16f else 0.35f), Color.White.copy(alpha = if (p.dark) 0.04f else 0.1f))))
+                .border(1.2.dp, frameBrush, shape)
+                .onGloballyPositioned { panelY = it.positionInRoot().y }
+        ) {
+            // pastilla líquida detrás de las filas
+            val tgt = rects[pillKey] ?: rects[activeKey]
+            class Last { var v: Pair<Float, Float>? = null }
+            val last = remember { Last() }
+            if (tgt != null) last.v = tgt
+            val shown = last.v
+            if (shown != null) LiquidPill(shown.first, shown.first + shown.second, if (tgt != null) 1f else 0f, p.dark, p.accent)
+
+            Column(Modifier.padding(vertical = 10.dp)) {
+                // cabecera
+                if (exp) Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(G_APPICON, 34, p.accent)
+                    Column(Modifier.padding(start = 8.dp).weight(1f)) { T(APP_NAME, 14, p.text, bold = true, maxLines = 1); T(versionText(), 10, p.muted, maxLines = 1) }
+                    Tip("Plegar menú") { Hit(Modifier.size(28.dp), RoundedCornerShape(10.dp), p.card2, p.border, onClick = { flag.toggle() }) { Box(Modifier.fillMaxHeight().width(28.dp), contentAlignment = Alignment.Center) { Glyph(G_LEFT, 11, p.text) } } }
+                } else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    GlassTip("$APP_NAME · ${versionText()}") { Glyph(G_APPICON, 34, p.accent) }
+                    Spacer(Modifier.height(6.dp))
+                    GlassTip("Expandir menú") { Hit(Modifier.size(28.dp), RoundedCornerShape(10.dp), p.card2, p.border, onClick = { flag.toggle() }) { Box(Modifier.fillMaxHeight().width(28.dp), contentAlignment = Alignment.Center) { Glyph(G_RIGHT, 11, p.text) } } }
+                }
                 Spacer(Modifier.height(6.dp))
-                Tip("Expandir menú") { Hit(Modifier.size(28.dp), RoundedCornerShape(10.dp), p.card2, p.border, onClick = { flag.toggle() }) { Box(Modifier.fillMaxHeight().width(28.dp), contentAlignment = Alignment.Center) { Glyph(G_RIGHT, 11, p.text) } } }
-            }
-            Spacer(Modifier.height(6.dp))
-            // buscador
-            if (exp) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().height(34.dp).clip(RoundedCornerShape(12.dp)).background(p.card2).border(1.dp, p.border, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) T("Buscar pantallas", 12, p.muted)
-                BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(color = p.text, fontSize = 12.sp, fontFamily = UiFont), cursorBrush = SolidColor(p.text), modifier = Modifier.fillMaxWidth())
-            } else item(G_SEARCH, "Buscar pantallas", false, height = 40) { flag.toggle() }
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
-            // pantallas
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                if (exp) {
-                    val q = query.trim().lowercase()
-                    var any = false
-                    NAV_SECTIONS.forEach { (title, pages) ->
-                        val shown = pages.filter { q.isEmpty() || tr(it.label).lowercase().contains(q) }
-                        if (shown.isNotEmpty()) {
-                            any = true
-                            T(title, 10, p.muted, bold = true, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp))
-                            shown.forEach { pg -> item(pg.glyph, pg.label, pg == ctx.current) { ctx.onSelect(pg) } }
+                // buscador
+                if (exp) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().height(34.dp).clip(RoundedCornerShape(12.dp)).background(p.card2).border(1.dp, p.border, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) T("Buscar pantallas", 12, p.muted)
+                    BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(color = p.text, fontSize = 12.sp, fontFamily = UiFont), cursorBrush = SolidColor(p.text), modifier = Modifier.fillMaxWidth())
+                } else item("search", G_SEARCH, "Buscar pantallas") { flag.toggle() }
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
+                // pantallas
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    if (exp) {
+                        val q = query.trim().lowercase()
+                        var any = false
+                        NAV_SECTIONS.forEach { (title, pages) ->
+                            val shownPages = pages.filter { q.isEmpty() || tr(it.label).lowercase().contains(q) }
+                            if (shownPages.isNotEmpty()) {
+                                any = true
+                                T(title, 10, p.muted, bold = true, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp))
+                                shownPages.forEach { pg -> item(pg.name, pg.glyph, pg.label) { ctx.onSelect(pg) } }
+                            }
                         }
-                    }
-                    if (!any) T("Ninguna pantalla coincide", 11, p.muted, modifier = Modifier.padding(16.dp))
-                } else NAV_PAGES.forEach { pg -> item(pg.glyph, pg.label, pg == ctx.current, height = 40) { ctx.onSelect(pg) } }
+                        if (!any) T("Ninguna pantalla coincide", 11, p.muted, modifier = Modifier.padding(16.dp))
+                    } else NAV_PAGES.forEach { pg -> item(pg.name, pg.glyph, tr(pg.label)) { ctx.onSelect(pg) } }
+                }
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
+                // pie: avisos, Donar y Configuración
+                if (exp) {
+                    T(LOCAL_TEXT, 10, p.muted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp))
+                    if (!ctx.admin) T(ADMIN_TEXT, 10, p.yellow, bold = true, modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp))
+                } else {
+                    item("lock", G_LOCK, LOCAL_TEXT, onClick = null)
+                    if (!ctx.admin) item("warn", G_WARN, ADMIN_TEXT, onClick = null)
+                }
+                item("donate", G_HEART, DONATE_TEXT, height = if (exp) 36 else 40) { openDonate() }
+                item(Page.SETTINGS.name, Page.SETTINGS.glyph, Page.SETTINGS.label) { ctx.onSelect(Page.SETTINGS) }
             }
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
-            // pie: avisos, Donar y Configuración
-            if (exp) {
-                T(LOCAL_TEXT, 10, p.muted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp))
-                if (!ctx.admin) T(ADMIN_TEXT, 10, p.yellow, bold = true, modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp))
-            } else {
-                item(G_LOCK, LOCAL_TEXT, false, height = 40, onClick = null)
-                if (!ctx.admin) item(G_WARN, ADMIN_TEXT, false, height = 40, onClick = null)
-            }
-            item(G_HEART, DONATE_TEXT, false, height = if (exp) 34 else 40) { openDonate() }
-            item(Page.SETTINGS.glyph, Page.SETTINGS.label, ctx.current == Page.SETTINGS, height = if (exp) 40 else 40) { ctx.onSelect(Page.SETTINGS) }
+        }
+        // etiqueta flotante (solo con el panel angosto): se desliza de un icono al siguiente
+        val d = LocalDensity.current
+        val tr0 = rects[tipKey ?: ""]
+        val showTip = !exp && tipKey != null && tr0 != null
+        val tipA by animateFloatAsState(if (showTip) 1f else 0f, tween(160))
+        val lastY = remember { floatArrayOf(0f) }
+        if (tr0 != null) lastY[0] = tr0.first + tr0.second / 2f
+        val tipY by animateFloatAsState(lastY[0], spring(dampingRatio = 0.8f, stiffness = 500f))
+        if (tipA > 0.01f) {
+            val dk = p.dark
+            val ls = RoundedCornerShape(12.dp)
+            Box(
+                Modifier.graphicsLayer { alpha = tipA; translationX = (w.toPx() + 8.dp.toPx()) + (1f - tipA) * -8.dp.toPx(); translationY = tipY - 15.dp.toPx() }
+                    .height(30.dp).clip(ls)
+                    .background(if (dk) Color(0xE60E1626) else Color(0xF2FFFFFF))
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dk) 0.22f else 0.5f), Color.White.copy(alpha = 0.04f))))
+                    .border(1.dp, if (dk) Color.White.copy(alpha = 0.40f) else Color(0x33000000), ls)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { T(tipText, 12, if (dk) Color.White else Color(0xFF13233A), bold = true, maxLines = 1) }
         }
     }
 }
@@ -345,7 +486,7 @@ fun CurvedNav(ctx: NavCtx) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
             // cabecera
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (exp) Arrangement.Start else Arrangement.Center) {
-                boxed(G_LOGO, 28, c.crystal)
+                Glyph(G_APPICON, 28, c.crystal)
                 if (exp) {
                     T("P C   M A S T E R   C L E A N E R", 9, c.muted, bold = true, maxLines = 1, modifier = Modifier.padding(start = 8.dp).weight(1f))
                     Tip("Plegar menú") { Hit(Modifier.size(30.dp), RoundedCornerShape(10.dp), c.box, c.hover, border = c.boxEdge, onClick = { flag.toggle() }) { Box(Modifier.fillMaxHeight().width(30.dp), contentAlignment = Alignment.Center) { T("«", 14, c.text, bold = true) } } }
@@ -440,7 +581,7 @@ fun FolioNav(ctx: NavCtx) {
         Column(Modifier.fillMaxSize().clip(shape).background(f.leather).border(1.dp, f.edge, shape).padding(vertical = 12.dp)) {
             // cabecera: moneda dorada, nombre con serifa y versión en versalitas
             Row(Modifier.padding(horizontal = if (exp) 14.dp else 0.dp).fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (exp) Arrangement.Start else Arrangement.Center) {
-                val coin: @Composable () -> Unit = { Box(Modifier.size(38.dp).clip(CircleShape).background(f.coin).border(1.dp, f.coinEdge, CircleShape), contentAlignment = Alignment.Center) { Glyph(G_LOGO, 17, f.ink) } }
+                val coin: @Composable () -> Unit = { Glyph(G_APPICON, 38, f.ink) }
                 if (exp) {
                     coin()
                     Column(Modifier.padding(start = 10.dp)) { Serif(APP_NAME, 13, f.text); T(versionText().uppercase().toCharArray().joinToString(" "), 8, f.muted, bold = true, maxLines = 1) }

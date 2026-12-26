@@ -117,6 +117,7 @@ fun SettingsPage(themeId: String, onTheme: (String) -> Unit, restoreOn: Boolean,
     var showPrivacy by remember { mutableStateOf(false) }
     var confirmAuto by remember { mutableStateOf<(() -> Unit)?>(null) }
     var noticeOn by remember { mutableStateOf(adminNoticeOn()) }
+    var updOn by remember { mutableStateOf(Updater.enabled()) }
     val tab = SettingsTab.current
 
     Box(Modifier.fillMaxSize()) {
@@ -172,6 +173,12 @@ fun SettingsPage(themeId: String, onTheme: (String) -> Unit, restoreOn: Boolean,
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Toggle(noticeOn) { noticeOn = it; Config.set(KEY_ADMIN_NOTICE, if (it) "1" else "0") }
                                     Spacer(Modifier.width(10.dp)); T(if (noticeOn) "Encendido" else "Apagado", 13, p.text, bold = true)
+                                }
+                            }
+                            SCard("Avisar cuando haya una versión nueva", "Al abrir el programa pregunta a GitHub cuál es la última versión publicada (solo lee, no envía datos tuyos). Si hay una más nueva, sale el botón «Actualizar» arriba, que abre su página en el navegador. Nada se descarga ni se instala solo.") {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Toggle(updOn) { updOn = it; Config.set(Updater.KEY, if (it) "1" else "0"); if (it) Thread { Updater.check() }.start() else Thread { Updater.check() }.start() }
+                                    Spacer(Modifier.width(10.dp)); T(if (updOn) "Encendido" else "Apagado", 13, p.text, bold = true)
                                 }
                             }
                             SCard("Seguridad") {

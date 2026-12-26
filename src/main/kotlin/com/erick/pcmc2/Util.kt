@@ -11,7 +11,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 const val APP_NAME = "PC Master Cleaner"
-const val APP_VERSION = "2.3.0"
+const val APP_VERSION = "2.5.0"
 
 val ENV: Map<String, String> = System.getenv()
 fun env(name: String, def: String = ""): String = ENV[name] ?: ENV.entries.firstOrNull { it.key.equals(name, true) }?.value ?: def

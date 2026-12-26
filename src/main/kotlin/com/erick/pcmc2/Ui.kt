@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -76,8 +78,12 @@ fun T(
     )
 }
 
+/** Marcador: en vez de un glifo de fuente se dibuja el icono original de la app. */
+const val G_APPICON = "app-icon"
+
 @Composable
 fun Glyph(code: String, size: Int = 18, color: Color = LocalPalette.current.text, modifier: Modifier = Modifier) {
+    if (code == G_APPICON) { Image(painterResource("icon.png"), null, modifier.size((if (size > 20) size else size + 4).dp)); return }
     BasicText(code, modifier, style = TextStyle(color = color, fontSize = size.sp, fontFamily = IconFont))
 }
 
@@ -102,7 +108,7 @@ fun Btn(text: String, kind: Kind = Kind.Primary, enabled: Boolean = true, modifi
     }
     val fg = when (kind) { Kind.Primary -> p.onAccent; Kind.Green -> p.onGreen; Kind.Danger -> Color.White; Kind.Ghost -> p.text }
     Box(
-        modifier.hoverable(src).clip(RoundedCornerShape(8.dp)).background(bg.copy(alpha = bg.alpha * (if (enabled) 1f else 0.4f)))
+        modifier.hoverable(src).themeHoverLift(p, hover && enabled).clip(RoundedCornerShape(8.dp)).background(bg.copy(alpha = bg.alpha * (if (enabled) 1f else 0.4f))).themeHoverFx(p, hover && enabled, RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, interactionSource = src, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,

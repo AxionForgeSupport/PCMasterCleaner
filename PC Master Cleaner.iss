@@ -5,7 +5,7 @@
 ; La app en sí no escribe en el registro.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.3.0"
+  #define MyAppVersion "2.5.0"
 #endif
 #define MyAppName "PC Master Cleaner"
 #define MyAppExeName "PC Master Cleaner.exe"
@@ -45,7 +45,7 @@ Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\runtime"
 
 [Files]
-Source: "dist\PC Master Cleaner {#MyAppVersion}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\{#MyAppVersion}\*"; DestDir: "{app}"; Excludes: "*.sha256"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

@@ -2,6 +2,8 @@ package com.erick.pcmc2
 
 /** Traducciones de lo añadido en 2.2.0 (menús por tema, aviso de administrador, Configuración con pestañas). */
 val EN_EXTRA: Map<String, String> = mapOf(
+    "Avisar cuando haya una versión nueva" to "Notify when a new version is available",
+    "Al abrir el programa pregunta a GitHub cuál es la última versión publicada (solo lee, no envía datos tuyos). Si hay una más nueva, sale el botón «Actualizar» arriba, que abre su página en el navegador. Nada se descarga ni se instala solo." to "On start, the program asks GitHub for the latest published version (read-only, none of your data is sent). If there is a newer one, an \"Update\" button appears at the top and opens its page in your browser. Nothing is downloaded or installed automatically.",
     "Modo oscuro" to "Dark mode", "Modo claro" to "Light mode",
     "PRINCIPAL" to "MAIN", "PROGRAMAS" to "PROGRAMS", "SISTEMA" to "SYSTEM", "AYUDA" to "HELP", "AJUSTES" to "SETTINGS", "MENÚ" to "MENU", "Programas" to "Programs",
     "Plegar menú" to "Collapse menu", "Expandir menú" to "Expand menu", "Buscar pantallas" to "Search screens", "Ninguna pantalla coincide" to "No screen matches",

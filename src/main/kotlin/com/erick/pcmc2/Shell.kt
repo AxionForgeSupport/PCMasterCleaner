@@ -126,6 +126,7 @@ fun App(startPage: Page, startTheme: String?, ws: FrameWindowScope, wstate: Wind
     val restore = remember { RestoreState(scope) }
 
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Forecast.record() }; forecastRefresh++ }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Updater.check() } }
     // Programada con «preguntar»: la tarea abre la app ya analizando; el borrado sigue pidiendo tu confirmación.
     LaunchedEffect(askAtStart) {
         if (askAtStart) { val ids = Scheduler.load().cats; clean.cats.forEach { clean.selected[it.id] = it.id in ids }; page = Page.CLEAN; clean.scan() }
@@ -202,9 +203,6 @@ fun TitleBar(ws: FrameWindowScope, state: WindowState, onClose: () -> Unit) {
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(painterResource("icon.png"), null, Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            T("$APP_NAME", 12, p.muted)
         }
         CaptionButton("", p.text) { state.isMinimized = true }
         CaptionButton(if (maximized) "" else "", p.text) { toggleMaximize(ws, state) }
