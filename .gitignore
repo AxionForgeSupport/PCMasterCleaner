@@ -4,3 +4,6 @@ dist/
 .kotlin/
 *.log
 local.properties
+
+sync-pi.ps1
+.idea/
