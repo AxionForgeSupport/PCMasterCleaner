@@ -5,7 +5,7 @@
 ; La app en sí no escribe en el registro.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.5.0"
+  #define MyAppVersion "2.5.2"
 #endif
 #define MyAppName "PC Master Cleaner"
 #define MyAppExeName "PC Master Cleaner.exe"

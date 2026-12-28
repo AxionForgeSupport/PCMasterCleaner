@@ -181,10 +181,10 @@ fun AppsPage(s: AppsState, onLeftovers: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Btn("Buscar residuos", Kind.Ghost, modifier = Modifier.height(40.dp)) { onLeftovers() }
             Spacer(Modifier.weight(1f))
-            Btn("Eliminar", Kind.Danger, enabled = s.selectedApps.isNotEmpty() && !s.loading, modifier = Modifier.width(140.dp).height(40.dp)) { s.confirm = true }
+            Btn("Desinstalar", Kind.Danger, enabled = s.selectedApps.isNotEmpty() && !s.loading, modifier = Modifier.width(140.dp).height(40.dp)) { s.confirm = true }
         }
         T("${s.apps.size} programas" + if (s.sizing) " · calculando tamaños..." else "", 11, p.muted, modifier = Modifier.padding(top = 8.dp))
-        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Glyph("\uE82F", 13, p.yellow); T("Marca las apps que quieras quitar y toca «Eliminar».", 12, p.text, modifier = Modifier.padding(start = 8.dp)) }
+        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Glyph("\uE82F", 13, p.yellow); T("Marca las apps que quieras quitar y toca «Desinstalar».", 12, p.text, modifier = Modifier.padding(start = 8.dp)) }
         if (s.message.isNotEmpty()) Notice(s.message, warn = true, modifier = Modifier.padding(bottom = 8.dp))
         TableBox(Modifier.weight(1f).fillMaxWidth()) {
             THead("Programa   (marca la casilla para elegir)" to Modifier.weight(1.6f), "Tamaño" to Modifier.width(100.dp), "Editor" to Modifier.weight(1f), "Versión" to Modifier.width(120.dp), "Instalado" to Modifier.width(100.dp))

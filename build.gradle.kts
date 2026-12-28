@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.compose") version "1.9.0"
 }
 
-val appVersion = "2.5.0"
+val appVersion = "2.5.2"
 group = "com.erick.pcmc2"
 version = appVersion
 

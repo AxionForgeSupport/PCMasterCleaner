@@ -1,9 +1,11 @@
 package com.erick.pcmc2
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,7 +30,7 @@ import androidx.compose.ui.unit.dp
  * Efecto al pasar el mouse, distinto en cada tema (Glass tiene el suyo en Nav.kt y no se toca):
  *  - Atardecer: luz cálida que sigue al cursor + brasa en el borde de abajo.
  *  - Medianoche: destello azul que cruza el botón + borde estelar.
- *  - Modo claro: se levanta un poco, con línea de acento que crece desde el centro.
+ *  - Modo claro: tinte suave con línea de acento que crece desde el centro (sin mover el botón).
  *  - Modo oscuro: borde neón con resplandor hacia adentro.
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -37,7 +39,10 @@ fun Modifier.themeHoverFx(p: Palette, hover: Boolean, shape: Shape): Modifier {
     val kind = when (p.id) { "atardecer" -> 1; "medianoche" -> 2; "light" -> 3; "dark" -> 4; else -> 0 }
     if (kind == 0) return this
     val t by animateFloatAsState(if (hover) 1f else 0f, tween(if (hover) 240 else 320, easing = FastOutSlowInEasing))
-    val sweep by animateFloatAsState(if (hover) 1f else 0f, tween(if (hover) 700 else 0, easing = FastOutSlowInEasing))
+    // El destello solo avanza al entrar; al salir se queda donde esté y se desvanece con t (antes saltaba al inicio).
+    val sweepA = remember { Animatable(0f) }
+    LaunchedEffect(hover) { if (hover) { sweepA.snapTo(0f); sweepA.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) } }
+    val sweep = sweepA.value
     var pos by remember { mutableStateOf(Offset.Unspecified) }
     val acc = p.accent
     val m = this
@@ -59,7 +64,7 @@ fun Modifier.themeHoverFx(p: Palette, hover: Boolean, shape: Shape): Modifier {
                 drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0xFFBFD6FF).copy(alpha = 0.40f * t), Color.Transparent), Offset(x, 0f), Offset(x + band, h * 0.6f)))
             }
             3 -> {
-                drawRect(acc.copy(alpha = 0.10f * t))
+                drawRect(Brush.verticalGradient(listOf(acc.copy(alpha = 0.04f * t), acc.copy(alpha = 0.16f * t))))
                 val lw = w * t
                 drawRect(acc.copy(alpha = 0.95f * t), Offset((w - lw) / 2, h - 2.5.dp.toPx()), Size(lw, 2.5.dp.toPx()))
             }
@@ -84,10 +89,6 @@ fun Modifier.themeHoverFx(p: Palette, hover: Boolean, shape: Shape): Modifier {
     }
 }
 
-/** Solo Modo claro: el botón se levanta un poquito (va ANTES del recorte y el fondo). */
+/** Ya no mueve ni agranda el botón (eso lo hacía «brincar» al quitar el puntero); se deja por compatibilidad. */
 @Composable
-fun Modifier.themeHoverLift(p: Palette, hover: Boolean): Modifier {
-    if (p.id != "light") return this
-    val t by animateFloatAsState(if (hover) 1f else 0f, tween(if (hover) 240 else 320, easing = FastOutSlowInEasing))
-    return graphicsLayer { val s = 1f + 0.018f * t; scaleX = s; scaleY = s; translationY = -1.5.dp.toPx() * t }
-}
+fun Modifier.themeHoverLift(p: Palette, hover: Boolean): Modifier = this

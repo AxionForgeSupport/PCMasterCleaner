@@ -45,6 +45,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.graphicsLayer
@@ -251,8 +252,8 @@ private fun GlassTip(text: String, content: @Composable () -> Unit) {
 
 /** La pastilla: ocupa exactamente una fila y se desliza suave de una a otra (posición y alto con la misma animación, sin estirarse). */
 @Composable
-private fun LiquidPill(top: Float, bottom: Float, alpha: Float, dark: Boolean, accent: Color) {
-    val spec = tween<Float>(220, easing = LiquidEase)
+private fun LiquidPill(top: Float, bottom: Float, alpha: Float, dark: Boolean, accent: Color, snap: Boolean, strength: Float = 1f) {
+    val spec: androidx.compose.animation.core.AnimationSpec<Float> = if (snap) androidx.compose.animation.core.snap() else tween(220, easing = LiquidEase)
     val topY by animateFloatAsState(top, spec)
     val hgt by animateFloatAsState((bottom - top).coerceAtLeast(1f), spec)
     val botY = topY + hgt
@@ -267,7 +268,7 @@ private fun LiquidPill(top: Float, bottom: Float, alpha: Float, dark: Boolean, a
                 val pl = m.measure(Constraints.fixed(c.maxWidth, h))
                 layout(c.maxWidth, h) { pl.place(0, 0) }
             }
-            .graphicsLayer { translationY = topY; this.alpha = alpha }
+            .graphicsLayer { translationY = topY; this.alpha = alpha * strength }
             .clip(shape).background(fill).border(1.dp, edge, shape)
     )
 }
@@ -287,18 +288,38 @@ fun GlassNav(ctx: NavCtx) {
 
     // posición de cada fila (para la pastilla) y fila bajo el mouse
     val rects = remember { mutableStateMapOf<String, Pair<Float, Float>>() }
+    // El scroll mueve las filas con una capa y NO avisa a onGloballyPositioned: se guardan las coordenadas y se recalculan al desplazar.
+    val coords = remember { HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>() }
+    val navScroll = rememberScrollState()
+    var viewport by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+    var panelCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    var scrollView by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    fun refresh() {
+        val pc = panelCoords ?: return
+        coords.forEach { (k, c) ->
+            if (c.isAttached && pc.isAttached) {
+                val v = (c.positionInRoot().y - pc.positionInRoot().y) to c.size.height.toFloat()
+                if (rects[k] != v) rects[k] = v
+            }
+        }
+        val sc = scrollView
+        if (sc != null && sc.isAttached && pc.isAttached) {
+            val t = sc.positionInRoot().y - pc.positionInRoot().y
+            val vv = t to (t + sc.size.height)
+            if (viewport != vv) viewport = vv
+        }
+    }
+    LaunchedEffect(Unit) { snapshotFlow { navScroll.value }.collect { refresh() } }
     var hovered by remember { mutableStateOf<String?>(null) }
     var panelY by remember { mutableStateOf(0f) }
     var tipKey by remember { mutableStateOf<String?>(null) }
     var tipText by remember { mutableStateOf("") }
     val activeKey = ctx.current.name
-    // fila que sigue la pastilla: la que está bajo el mouse; al salir se espera un momento antes de volver a la activa
-    // (así no regresa de golpe a «Limpieza» al cruzar el hueco entre dos filas)
-    var lingerKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(hovered) {
-        if (hovered != null) lingerKey = hovered else { kotlinx.coroutines.delay(280); lingerKey = null }
-    }
-    val pillKey = hovered ?: lingerKey ?: activeKey
+    // la pastilla queda fija en la pantalla abierta: solo se mueve al hacer clic (el mouse solo ilumina suave la fila)
+    // marca fuerte fija en la pantalla abierta (solo cambia con clic) + marca suave que sigue al puntero y se desvanece al salir del panel
+    var lastHover by remember { mutableStateOf<String?>(null) }
+    var panelHover by remember { mutableStateOf(false) }
+    val pillKey = activeKey
 
     @Composable
     fun item(key: String, glyph: String, label: String, tip: String = label, height: Int = 40, onClick: (() -> Unit)?) {
@@ -308,26 +329,24 @@ fun GlassNav(ctx: NavCtx) {
         LaunchedEffect(hover) {
             if (hover) { tipKey = key; tipText = tip } else if (tipKey == key) tipKey = null
         }
-        DisposableEffect(key) { onDispose { rects.remove(key); if (hovered == key) hovered = null; if (tipKey == key) tipKey = null } }
+        DisposableEffect(key) { onDispose { rects.remove(key); coords.remove(key); if (hovered == key) hovered = null; if (tipKey == key) tipKey = null } }
         val under = clickable && pillKey == key
-        val grow by animateFloatAsState(if (hover && clickable) (if (exp) 1.18f else 1.45f) else 1f, spring(dampingRatio = 0.45f, stiffness = 420f))
-        val fg by animateColorAsState(if (under) actFg else p.text, tween(180))
+        val soft by animateFloatAsState(if (hover && clickable && !under) 1f else 0f, tween(180))
+        val fg by animateColorAsState(if (under || (hover && clickable)) actFg else p.text, tween(180))
         val row: @Composable () -> Unit = {
             Box(
                 Modifier.padding(horizontal = 8.dp, vertical = 1.dp).fillMaxWidth().height(height.dp)
-                    .onGloballyPositioned { c ->
-                        val v = (c.positionInRoot().y - panelY) to c.size.height.toFloat()
-                        if (rects[key] != v) rects[key] = v
-                    }
+                    .clip(RoundedCornerShape(14.dp))
+                    .onGloballyPositioned { c -> coords[key] = c; refresh() }
                     .hoverable(src)
-                    .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter) { if (clickable) hovered = key }
+                    .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter) { if (clickable) { hovered = key; lastHover = key } }
                     .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Exit) { if (hovered == key) hovered = null }
                     .then(if (clickable) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick!!) else Modifier),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (key == activeKey) Box(Modifier.padding(start = 1.dp).width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(p.accent))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(52.dp).fillMaxHeight().graphicsLayer { scaleX = grow; scaleY = grow }, contentAlignment = Alignment.Center) { Glyph(glyph, 17, fg) }
+                    Box(Modifier.width(52.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { Glyph(glyph, 17, fg) }
                     T(label, 13, fg, bold = key == activeKey, maxLines = 1, modifier = Modifier.graphicsLayer { alpha = prog })
                 }
             }
@@ -341,15 +360,28 @@ fun GlassNav(ctx: NavCtx) {
                 .background(p.sidebar)
                 .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (p.dark) 0.16f else 0.35f), Color.White.copy(alpha = if (p.dark) 0.04f else 0.1f))))
                 .border(1.2.dp, frameBrush, shape)
-                .onGloballyPositioned { panelY = it.positionInRoot().y }
+                .onGloballyPositioned { panelY = it.positionInRoot().y; panelCoords = it; refresh() }
+                .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter) { panelHover = true }
+                .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Exit) { panelHover = false }
         ) {
+            // marca suave que sigue al puntero
+            val softTgt = lastHover?.let { rects[it] }
+            val softA by animateFloatAsState(if (panelHover && softTgt != null) 1f else 0f, tween(if (panelHover) 160 else 380))
+            class LastSoft { var v: Pair<Float, Float>? = null }
+            val ls0 = remember { LastSoft() }
+            if (softTgt != null) ls0.v = softTgt
+            val softShown = ls0.v
+            if (softShown != null && softA > 0.001f) LiquidPill(softShown.first, softShown.first + softShown.second, softA, p.dark, p.accent, navScroll.isScrollInProgress, 0.4f)
             // pastilla líquida detrás de las filas
             val tgt = rects[pillKey] ?: rects[activeKey]
+            val vp = viewport
+            val inScroll = NAV_PAGES.any { it.name == pillKey }
+            val hiddenByScroll = inScroll && tgt != null && vp != null && (tgt.first + tgt.second / 2f < vp.first || tgt.first + tgt.second / 2f > vp.second)
             class Last { var v: Pair<Float, Float>? = null }
             val last = remember { Last() }
             if (tgt != null) last.v = tgt
             val shown = last.v
-            if (shown != null) LiquidPill(shown.first, shown.first + shown.second, if (tgt != null) 1f else 0f, p.dark, p.accent)
+            if (shown != null) LiquidPill(shown.first, shown.first + shown.second, if (tgt != null && !hiddenByScroll) 1f else 0f, p.dark, p.accent, navScroll.isScrollInProgress)
 
             Column(Modifier.padding(vertical = 10.dp)) {
                 // cabecera
@@ -370,7 +402,7 @@ fun GlassNav(ctx: NavCtx) {
                 } else item("search", G_SEARCH, "Buscar pantallas") { flag.toggle() }
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
                 // pantallas
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Column(Modifier.weight(1f, fill = false).onGloballyPositioned { scrollView = it; refresh() }.verticalScroll(navScroll)) {
                     if (exp) {
                         val q = query.trim().lowercase()
                         var any = false

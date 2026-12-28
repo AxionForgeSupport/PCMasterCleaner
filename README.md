@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Versión 2.5.0</strong> · Kotlin · Compose Desktop · Windows
+  <strong>Versión 2.5.2</strong> · Kotlin · Compose Desktop · Windows
 </p>
 
 ## Qué hace
